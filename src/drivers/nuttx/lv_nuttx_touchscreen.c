@@ -19,6 +19,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/ioctl.h>
 #include "../../lvgl_private.h"
 
 #ifdef __NuttX__
@@ -43,6 +44,10 @@ typedef struct {
     bool has_last_sample;
     lv_indev_state_t last_state;
     lv_indev_t * indev_drv;
+    /* Samples are max_points points, sample_size bytes long */
+    uint8_t max_points;
+    size_t sample_size;
+    struct touch_sample_s * sample_buf;
 } lv_nuttx_touchscreen_t;
 
 /**********************
@@ -142,10 +147,23 @@ static void conv_touch_sample(lv_indev_t * drv,
     }
 }
 
-static bool touchscreen_read_sample(int fd, struct touch_sample_s * sample)
+static bool touchscreen_read_sample(lv_nuttx_touchscreen_t * touchscreen,
+                                    struct touch_sample_s * sample)
 {
-    int nbytes = read(fd, sample, sizeof(struct touch_sample_s));
-    return nbytes == sizeof(struct touch_sample_s);
+    /* Read one whole sample even though only its first point is used: the
+     * NuttX upper half returns as many bytes as asked for, so a shorter read
+     * would split the samples of a multi-point device. Such a device must
+     * write every sample with TSIOC_GETMAXPOINTS points; a shorter sample
+     * is dropped.
+     */
+    int nbytes = read(touchscreen->fd, touchscreen->sample_buf, touchscreen->sample_size);
+
+    if(nbytes != (int)touchscreen->sample_size) {
+        return false;
+    }
+
+    lv_memcpy(sample, touchscreen->sample_buf, sizeof(struct touch_sample_s));
+    return true;
 }
 
 static void touchscreen_read(lv_indev_t * drv, lv_indev_data_t * data)
@@ -166,7 +184,7 @@ static void touchscreen_read(lv_indev_t * drv, lv_indev_data_t * data)
     }
     else {
         /* Read first sample */
-        if(!touchscreen_read_sample(touchscreen->fd, &sample)) {
+        if(!touchscreen_read_sample(touchscreen, &sample)) {
             /* No sample available, return last state */
             data->state = touchscreen->last_state;
             return;
@@ -176,7 +194,7 @@ static void touchscreen_read(lv_indev_t * drv, lv_indev_data_t * data)
     }
 
     /* Try to read next sample */
-    if(touchscreen_read_sample(touchscreen->fd, &sample)) {
+    if(touchscreen_read_sample(touchscreen, &sample)) {
         /* Save last sample and let lvgl continue reading */
         touchscreen->last_sample = sample;
         touchscreen->has_last_sample = true;
@@ -202,6 +220,7 @@ static void touchscreen_delete_cb(lv_event_t * e)
             close(touchscreen->fd);
             touchscreen->fd = -1;
         }
+        lv_free(touchscreen->sample_buf);
         lv_free(touchscreen);
         LV_LOG_USER("done");
     }
@@ -219,6 +238,23 @@ static lv_indev_t * touchscreen_init(int fd)
     }
 
     touchscreen->fd = fd;
+
+    /* The device writes samples of its maximum number of points */
+    if(ioctl(fd, TSIOC_GETMAXPOINTS, (unsigned long)((uintptr_t)&touchscreen->max_points)) < 0 ||
+       touchscreen->max_points == 0) {
+        touchscreen->max_points = 1;
+    }
+
+    touchscreen->sample_size = SIZEOF_TOUCH_SAMPLE_S(touchscreen->max_points);
+    touchscreen->sample_buf = lv_malloc(touchscreen->sample_size);
+    if(touchscreen->sample_buf == NULL) {
+        LV_LOG_ERROR("touchscreen sample malloc failed");
+        lv_free(touchscreen);
+        return NULL;
+    }
+
+    LV_LOG_USER("touchscreen reports up to %d points", (int)touchscreen->max_points);
+
     touchscreen->last_state = LV_INDEV_STATE_RELEASED;
     touchscreen->indev_drv = indev = lv_indev_create();
 

@@ -110,6 +110,9 @@ struct touch_sample_s {
     struct touch_point_s point[1]; /* Actual dimension is npoints */
 };
 
+#define SIZEOF_TOUCH_SAMPLE_S(n) \
+    (sizeof(struct touch_sample_s) + ((n) - 1) * sizeof(struct touch_point_s))
+
 /**********************
  * GLOBAL PROTOTYPES
  **********************/
