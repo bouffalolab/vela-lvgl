@@ -10,6 +10,7 @@
 #if LV_USE_NUTTX
 #include "../../lvgl_private.h"
 
+#include <stddef.h>
 #include <stdlib.h>
 
 #if LV_USE_NUTTX_LIBUV
@@ -18,6 +19,9 @@
 /*********************
  *      DEFINES
  *********************/
+
+/* Input devices polled in event mode: touchscreen, uinput touchscreen */
+#define LV_NUTTX_UV_INPUT_NUM 2
 
 /**********************
  *      TYPEDEFS
@@ -37,12 +41,13 @@ typedef struct {
     int fd;
     uv_poll_t input_poll;
     lv_indev_t * indev;
+    const char * name;
 } lv_nuttx_uv_input_ctx_t;
 
 typedef struct {
     uv_timer_t uv_timer;
     lv_nuttx_uv_fb_ctx_t fb_ctx;
-    lv_nuttx_uv_input_ctx_t input_ctx;
+    lv_nuttx_uv_input_ctx_t input_ctx[LV_NUTTX_UV_INPUT_NUM];
     int32_t ref_count;
 } lv_nuttx_uv_ctx_t;
 
@@ -63,6 +68,8 @@ static int  lv_nuttx_uv_fb_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_
 static void lv_nuttx_uv_fb_deinit(lv_nuttx_uv_ctx_t * uv_ctx);
 
 static void lv_nuttx_uv_input_poll_cb(uv_poll_t * handle, int status, int events);
+static int lv_nuttx_uv_input_start(uv_loop_t * loop, lv_nuttx_uv_ctx_t * uv_ctx, lv_nuttx_uv_input_ctx_t * input_ctx,
+                                   lv_indev_t * indev, const char * name);
 static int lv_nuttx_uv_input_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_ctx);
 static void lv_nuttx_uv_input_deinit(lv_nuttx_uv_ctx_t * uv_ctx);
 
@@ -341,25 +348,25 @@ static void lv_nuttx_uv_fb_deinit(lv_nuttx_uv_ctx_t * uv_ctx)
 
 static void lv_nuttx_uv_input_poll_cb(uv_poll_t * handle, int status, int events)
 {
-    lv_indev_t * indev = ((lv_nuttx_uv_ctx_t *)(handle->data))->input_ctx.indev;
+    /* The handle is the input_poll member of the context it belongs to. */
+    char * base = (char *)handle - offsetof(lv_nuttx_uv_input_ctx_t, input_poll);
+    lv_nuttx_uv_input_ctx_t * input_ctx = (lv_nuttx_uv_input_ctx_t *)base;
 
     if(status < 0) {
-        LV_LOG_WARN("input poll error: %s ", uv_strerror(status));
+        LV_LOG_WARN("%s poll error: %s ", input_ctx->name, uv_strerror(status));
         return;
     }
 
     if(events & UV_READABLE) {
-        lv_indev_read(indev);
+        lv_indev_read(input_ctx->indev);
     }
 }
 
-static int lv_nuttx_uv_input_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_ctx)
+static int lv_nuttx_uv_input_start(uv_loop_t * loop, lv_nuttx_uv_ctx_t * uv_ctx, lv_nuttx_uv_input_ctx_t * input_ctx,
+                                   lv_indev_t * indev, const char * name)
 {
-    uv_loop_t * loop = uv_info->loop;
-    lv_indev_t * indev = uv_info->indev;
-
     if(indev == NULL) {
-        LV_LOG_USER("skip uv input init.");
+        LV_LOG_USER("skip uv %s init.", name);
         return 0;
     }
 
@@ -367,18 +374,18 @@ static int lv_nuttx_uv_input_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * u
     LV_ASSERT(loop != NULL);
 
     if(lv_indev_get_mode(indev) == LV_INDEV_MODE_EVENT) {
-        LV_LOG_ERROR("input device has been running in event-driven mode");
+        LV_LOG_ERROR("%s device has been running in event-driven mode", name);
         return -EINVAL;
     }
 
-    lv_nuttx_uv_input_ctx_t * input_ctx = &uv_ctx->input_ctx;
     input_ctx->fd = *(int *)lv_indev_get_driver_data(indev);
     if(input_ctx->fd <= 0) {
-        LV_LOG_ERROR("can't get valid input fd");
+        LV_LOG_ERROR("can't get valid %s fd", name);
         return 0;
     }
 
     input_ctx->indev = indev;
+    input_ctx->name = name;
     lv_indev_set_mode(indev, LV_INDEV_MODE_EVENT);
 
     input_ctx->input_poll.data = uv_ctx;
@@ -386,16 +393,34 @@ static int lv_nuttx_uv_input_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * u
     uv_ctx->ref_count++;
     uv_poll_start(&input_ctx->input_poll, UV_READABLE, lv_nuttx_uv_input_poll_cb);
 
-    LV_LOG_USER("lvgl input loop start OK");
+    LV_LOG_USER("lvgl %s loop start OK", name);
+
+    return 0;
+}
+
+static int lv_nuttx_uv_input_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_ctx)
+{
+    lv_indev_t * indevs[LV_NUTTX_UV_INPUT_NUM] = { uv_info->indev, uv_info->uindev };
+    static const char * const names[LV_NUTTX_UV_INPUT_NUM] = { "input", "uinput" };
+    int ret;
+
+    for(int i = 0; i < LV_NUTTX_UV_INPUT_NUM; i++) {
+        ret = lv_nuttx_uv_input_start(uv_info->loop, uv_ctx, &uv_ctx->input_ctx[i], indevs[i], names[i]);
+        if(ret < 0) {
+            return ret;
+        }
+    }
 
     return 0;
 }
 
 static void lv_nuttx_uv_input_deinit(lv_nuttx_uv_ctx_t * uv_ctx)
 {
-    lv_nuttx_uv_input_ctx_t * input_ctx = &uv_ctx->input_ctx;
-    if(input_ctx->fd > 0) {
-        uv_close((uv_handle_t *)&input_ctx->input_poll, lv_nuttx_uv_deinit_cb);
+    for(int i = 0; i < LV_NUTTX_UV_INPUT_NUM; i++) {
+        lv_nuttx_uv_input_ctx_t * input_ctx = &uv_ctx->input_ctx[i];
+        if(input_ctx->fd > 0) {
+            uv_close((uv_handle_t *)&input_ctx->input_poll, lv_nuttx_uv_deinit_cb);
+        }
     }
     LV_LOG_USER("Done");
 }
