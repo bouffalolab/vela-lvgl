@@ -435,11 +435,17 @@ static void touchscreen_read_multi(lv_indev_t * drv, lv_indev_data_t * data)
 
     /* As in touchscreen_read(), LVGL reads again only when the next sample
      * is already read; a sample that is not converted yet is kept too.
+     *
+     * In event mode LVGL ignores continue_reading and reads only when the
+     * device becomes readable, so a sample read ahead would wait for the next
+     * touch. Do not read ahead then: the device stays readable while samples
+     * are left, which makes LVGL read again.
      */
 
     if(touchscreen->has_last_sample || touchscreen_read_multi_sample(touchscreen, sample)) {
         touchscreen->has_last_sample = !conv_multi_touch_sample(drv, data, sample) ||
-                                       touchscreen_read_multi_sample(touchscreen, sample);
+                                       (lv_indev_get_mode(drv) != LV_INDEV_MODE_EVENT &&
+                                        touchscreen_read_multi_sample(touchscreen, sample));
         data->continue_reading = touchscreen->has_last_sample;
     }
 
