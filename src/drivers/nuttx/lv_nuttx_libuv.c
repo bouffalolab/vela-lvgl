@@ -26,6 +26,7 @@
 typedef struct {
     int fd;
     bool polling;
+    lv_display_t * disp;
     uv_poll_t fb_poll;
     uv_poll_t vsync_poll;
     int32_t vsync_req_count;
@@ -204,8 +205,18 @@ static void lv_nuttx_uv_disp_poll_cb(uv_poll_t * handle, int status, int events)
     LV_UNUSED(status);
     LV_UNUSED(events);
     uv_poll_stop(handle);
-    lv_display_refr_timer(NULL);
+
+    /* Clear the flag first: a refresh request made while refreshing (e.g.
+     * by a REFR_READY handler) must start a new poll, not be dropped. */
     fb_ctx->polling = false;
+    lv_display_refr_timer(NULL);
+
+    /* Requests made before the areas were drawn (layout update) need no
+     * other refresh. */
+    if(fb_ctx->polling && fb_ctx->disp->inv_p == 0) {
+        uv_poll_stop(handle);
+        fb_ctx->polling = false;
+    }
 }
 
 static void lv_nuttx_uv_disp_refr_req_cb(lv_event_t * e)
@@ -250,6 +261,7 @@ static int lv_nuttx_uv_fb_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_c
     LV_ASSERT(loop != NULL);
 
     lv_nuttx_uv_fb_ctx_t * fb_ctx = &uv_ctx->fb_ctx;
+    fb_ctx->disp = disp;
     fb_ctx->fd = *(int *)lv_display_get_driver_data(disp);
 
     if(fb_ctx->fd <= 0) {
