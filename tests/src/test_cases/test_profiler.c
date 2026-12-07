@@ -70,6 +70,40 @@ void test_profiler_normal(void)
     TEST_ASSERT_EQUAL_STRING(output_buf[3], "   LVGL-1 [0] 3.000000000: tracing_mark_write: E|1|custom_tag\n");
 }
 
+void test_profiler_reset(void)
+{
+    lv_profiler_builtin_set_enable(true);
+
+    profiler_tick = 0;
+    output_line = 0;
+    lv_memzero(output_buf, sizeof(output_buf));
+
+    LV_PROFILER_BEGIN;
+    LV_PROFILER_END;
+
+    /* the data that is not flushed yet is dropped */
+    lv_profiler_builtin_reset();
+    lv_profiler_builtin_flush();
+    TEST_ASSERT_EQUAL_INT(0, output_line);
+
+    /* the profiler keeps recording, from the start of the buffer */
+    LV_PROFILER_BEGIN;
+    LV_PROFILER_END;
+    lv_profiler_builtin_flush();
+    TEST_ASSERT_EQUAL_INT(2, output_line);
+    TEST_ASSERT_EQUAL_STRING("   LVGL-1 [0] 2.000000000: tracing_mark_write: B|1|test_profiler_reset\n", output_buf[0]);
+    TEST_ASSERT_EQUAL_STRING("   LVGL-1 [0] 3.000000000: tracing_mark_write: E|1|test_profiler_reset\n", output_buf[1]);
+}
+
+void test_profiler_flush_reset_not_initialized(void)
+{
+    lv_profiler_builtin_uninit();
+
+    /* no assert, so that the remote control can use them at any time */
+    lv_profiler_builtin_flush();
+    lv_profiler_builtin_reset();
+}
+
 void test_profiler_disable(void)
 {
     /* disable profiler */
