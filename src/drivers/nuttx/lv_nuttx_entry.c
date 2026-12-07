@@ -322,6 +322,9 @@ static void lv_nuttx_uv_loop(lv_nuttx_result_t * result)
 #ifdef CONFIG_UINPUT_TOUCH
     uv_info.uindev = result->utouch_indev;
 #endif
+#if LV_USE_NUTTX_MOUSE
+    uv_info.mouse_indev = result->mouse_indev;
+#endif
 
     data = lv_nuttx_uv_init(&uv_info);
     uv_run(&loop, UV_RUN_DEFAULT);

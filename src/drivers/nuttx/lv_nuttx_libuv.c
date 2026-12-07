@@ -20,8 +20,8 @@
  *      DEFINES
  *********************/
 
-/* Input devices polled in event mode: touchscreen, uinput touchscreen */
-#define LV_NUTTX_UV_INPUT_NUM 2
+/* Input devices polled in event mode: touchscreen, uinput touchscreen, mouse */
+#define LV_NUTTX_UV_INPUT_NUM 3
 
 /**********************
  *      TYPEDEFS
@@ -400,8 +400,8 @@ static int lv_nuttx_uv_input_start(uv_loop_t * loop, lv_nuttx_uv_ctx_t * uv_ctx,
 
 static int lv_nuttx_uv_input_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_ctx)
 {
-    lv_indev_t * indevs[LV_NUTTX_UV_INPUT_NUM] = { uv_info->indev, uv_info->uindev };
-    static const char * const names[LV_NUTTX_UV_INPUT_NUM] = { "input", "uinput" };
+    lv_indev_t * indevs[LV_NUTTX_UV_INPUT_NUM] = { uv_info->indev, uv_info->uindev, uv_info->mouse_indev };
+    static const char * const names[LV_NUTTX_UV_INPUT_NUM] = { "input", "uinput", "mouse" };
     int ret;
 
     for(int i = 0; i < LV_NUTTX_UV_INPUT_NUM; i++) {
