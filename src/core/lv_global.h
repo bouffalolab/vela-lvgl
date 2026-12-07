@@ -78,6 +78,8 @@ typedef struct _lv_global_t {
     lv_display_t * disp_refresh;
     lv_display_t * disp_default;
 
+    bool refr_debug_enable;     /**< Draw the redraw area overlay, see lv_refr_enable_debug_mode() */
+
     lv_ll_t style_trans_ll;
     bool style_refresh;
     /** Number of widgets that currently have blur or a drop shadow (see

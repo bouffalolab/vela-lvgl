@@ -3471,7 +3471,8 @@ menu "Debug Rendering"
 config LV_USE_REFR_DEBUG
 	bool "Redraw area overlay"
 	help
-		Draw random colored rectangles over the redrawn areas.
+		Draw random colored rectangles over the redrawn areas. This sets the initial state,
+		lv_refr_enable_debug_mode() switches it at run time.
 
 config LV_USE_LAYER_DEBUG
 	bool "Layer type overlay"

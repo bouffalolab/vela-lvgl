@@ -63,6 +63,13 @@ void lv_obj_redraw(lv_layer_t * layer, lv_obj_t * obj);
  */
 void lv_display_refr_timer(lv_timer_t * timer);
 
+/**
+ * Enable or disable the redraw area overlay at run time. It draws a random colored rectangle over every
+ * redrawn object. The initial state is set by `LV_USE_REFR_DEBUG`.
+ * @param enable    true: draw the overlay, false: do not draw it
+ */
+void lv_refr_enable_debug_mode(bool enable);
+
 /**********************
  *   STATIC FUNCTIONS
  **********************/

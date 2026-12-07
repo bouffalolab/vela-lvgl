@@ -2279,7 +2279,9 @@
 /** Feed random input events to the UI for stress testing. */
 #define LV_USE_MONKEY 0
 
-/** Draw random colored rectangles over the redrawn areas. */
+/** Draw random colored rectangles over the redrawn areas. This sets the initial state,
+ *  lv_refr_enable_debug_mode() switches it at run time.
+ */
 #define LV_USE_REFR_DEBUG 0
 
 /** Draw a red overlay over ARGB layers and a green overlay over RGB layers. */
