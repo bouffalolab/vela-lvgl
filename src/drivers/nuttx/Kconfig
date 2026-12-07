@@ -17,8 +17,10 @@ config LV_NUTTX_DEFAULT_DRAW_BUF_USE_INDEPENDENT_IMAGE_HEAP
 	depends on LV_USE_NUTTX_INDEPENDENT_IMAGE_HEAP
 	default n
 
+# A prompt condition, not "depends on": lv_conf_internal.h would get an #error
+# on LIBUV, which is no C macro.
 config LV_USE_NUTTX_LIBUV
-	bool "libuv event loop"
+	bool "libuv event loop" if LIBUV
 	default n
 	help
 		Drive the LVGL timer handler and the display/input timers from a libuv loop instead of the default timer loop.
