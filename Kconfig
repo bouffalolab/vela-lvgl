@@ -2632,6 +2632,14 @@ config LV_USE_NUTTX_LIBUV
 	help
 		Drive the LVGL timer handler and the display/input timers from a libuv loop instead of the default timer loop.
 
+config LV_NUTTX_VSYNC_TIMER_PERIOD
+	int "VSYNC backup timer period (ms)"
+	depends on LV_USE_NUTTX_LIBUV
+	default 33
+	help
+		While a VSYNC event is subscribed to, send it every this many milliseconds if the framebuffer
+		does not report one in time. A VSYNC that does arrive restarts the period.
+
 config LV_USE_NUTTX_CUSTOM_INIT
 	bool "Custom init API"
 	default n

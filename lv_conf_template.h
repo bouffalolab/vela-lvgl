@@ -1720,6 +1720,14 @@
 /** Drive the LVGL timer handler and the display/input timers from a libuv loop instead of the default timer loop. */
 #define LV_USE_NUTTX_LIBUV 0
 
+#if LV_USE_NUTTX_LIBUV
+/** While a VSYNC event is subscribed to, send it every this many milliseconds if the framebuffer
+ *  does not report one in time. A VSYNC that does arrive restarts the period.
+ */
+#define LV_NUTTX_VSYNC_TIMER_PERIOD 33
+
+#endif /*LV_USE_NUTTX_LIBUV*/
+
 /** Skip the display and input device creation in lv_nuttx_init() so the application can set them up itself. */
 #define LV_USE_NUTTX_CUSTOM_INIT 0
 
