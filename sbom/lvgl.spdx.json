@@ -5,7 +5,7 @@
       "type": "CreationInfo",
       "@id": "_:creationinfo",
       "specVersion": "3.0.1",
-      "created": "2026-09-16T11:27:02Z",
+      "created": "2026-12-07T10:32:00Z",
       "createdBy": [
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-LVGL-Kft"
       ],
@@ -117,6 +117,26 @@
           "type": "ExternalIdentifier",
           "externalIdentifierType": "packageUrl",
           "identifier": "pkg:github/lvgl/lvgl@9.6.0"
+        }
+      ]
+    },
+    {
+      "type": "software_Package",
+      "spdxId": "https://lvgl.io/spdx/lvgl-9.6.0#Package-argparse",
+      "creationInfo": "_:creationinfo",
+      "name": "Argparse (Command line argument parser)",
+      "software_packageVersion": "NOASSERTION",
+      "software_copyrightText": "Copyright (C) 2012-2015 Yecheng Fu <cofyc.jackson at gmail dot com>",
+      "software_primaryPurpose": "library",
+      "comment": "In-tree path: src/libs/argparse | Modified for LVGL: output goes through the LVGL log, a hexadecimal option type is added and the parser never calls exit().",
+      "suppliedBy": "https://lvgl.io/spdx/lvgl-9.6.0#Agent-Yecheng-Fu",
+      "software_downloadLocation": "https://github.com/cofyc/argparse",
+      "software_homePage": "https://github.com/cofyc/argparse",
+      "externalIdentifier": [
+        {
+          "type": "ExternalIdentifier",
+          "externalIdentifierType": "packageUrl",
+          "identifier": "pkg:github/cofyc/argparse"
         }
       ]
     },
@@ -438,6 +458,36 @@
           "externalIdentifierType": "packageUrl",
           "identifier": "pkg:github/jkent/frogfs@1.0"
         }
+      ]
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-contains-argparse",
+      "creationInfo": "_:creationinfo",
+      "from": "https://lvgl.io/spdx/lvgl-9.6.0#Package-lvgl",
+      "relationshipType": "contains",
+      "to": [
+        "https://lvgl.io/spdx/lvgl-9.6.0#Package-argparse"
+      ]
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasDeclaredLicense-argparse",
+      "creationInfo": "_:creationinfo",
+      "from": "https://lvgl.io/spdx/lvgl-9.6.0#Package-argparse",
+      "relationshipType": "hasDeclaredLicense",
+      "to": [
+        "https://lvgl.io/spdx/lvgl-9.6.0#LicenseExpression-MIT"
+      ]
+    },
+    {
+      "type": "Relationship",
+      "spdxId": "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasConcludedLicense-argparse",
+      "creationInfo": "_:creationinfo",
+      "from": "https://lvgl.io/spdx/lvgl-9.6.0#Package-argparse",
+      "relationshipType": "hasConcludedLicense",
+      "to": [
+        "https://lvgl.io/spdx/lvgl-9.6.0#LicenseExpression-MIT"
       ]
     },
     {
@@ -947,6 +997,12 @@
       "name": "LVGL Kft"
     },
     {
+      "type": "Person",
+      "spdxId": "https://lvgl.io/spdx/lvgl-9.6.0#Agent-Yecheng-Fu",
+      "creationInfo": "_:creationinfo",
+      "name": "Yecheng Fu"
+    },
+    {
       "type": "Organization",
       "spdxId": "https://lvgl.io/spdx/lvgl-9.6.0#Agent-LKC-Technologies-Inc",
       "creationInfo": "_:creationinfo",
@@ -1067,6 +1123,7 @@
         "https://lvgl.io/spdx/lvgl-9.6.0#LicenseExpression-OFL_1.1",
         "https://lvgl.io/spdx/lvgl-9.6.0#LicenseExpression-Zlib",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-lvgl",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Package-argparse",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-barcode",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-freetype",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-liberation-sans",
@@ -1083,6 +1140,9 @@
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-gif",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-nanovg",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-frogfs",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-contains-argparse",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasDeclaredLicense-argparse",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasConcludedLicense-argparse",
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-contains-barcode",
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasDeclaredLicense-barcode",
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasConcludedLicense-barcode",
@@ -1134,6 +1194,7 @@
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasDeclaredLicense-lvgl",
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasConcludedLicense-lvgl",
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-LVGL-Kft",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Agent-Yecheng-Fu",
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-LKC-Technologies-Inc",
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-The-FreeType-Project",
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-Red-Hat-Inc",
@@ -1181,6 +1242,7 @@
         "https://lvgl.io/spdx/lvgl-9.6.0#LicenseExpression-OFL_1.1",
         "https://lvgl.io/spdx/lvgl-9.6.0#LicenseExpression-Zlib",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-lvgl",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Package-argparse",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-barcode",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-freetype",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-liberation-sans",
@@ -1197,6 +1259,9 @@
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-gif",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-nanovg",
         "https://lvgl.io/spdx/lvgl-9.6.0#Package-frogfs",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-contains-argparse",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasDeclaredLicense-argparse",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasConcludedLicense-argparse",
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-contains-barcode",
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasDeclaredLicense-barcode",
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasConcludedLicense-barcode",
@@ -1248,6 +1313,7 @@
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasDeclaredLicense-lvgl",
         "https://lvgl.io/spdx/lvgl-9.6.0#Relationship-hasConcludedLicense-lvgl",
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-LVGL-Kft",
+        "https://lvgl.io/spdx/lvgl-9.6.0#Agent-Yecheng-Fu",
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-LKC-Technologies-Inc",
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-The-FreeType-Project",
         "https://lvgl.io/spdx/lvgl-9.6.0#Agent-Red-Hat-Inc",

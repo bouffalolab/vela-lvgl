@@ -2316,6 +2316,10 @@
 
 #endif /*LV_USE_FILE_EXPLORER*/
 
+/** Command line argument parser, based on cofyc/argparse. Used by the remote control commands. */
+#define LV_USE_ARGPARSE 0
+
+
 
 /*============================================================================
  * BUILD

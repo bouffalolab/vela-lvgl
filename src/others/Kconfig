@@ -24,4 +24,10 @@ config LV_FILE_EXPLORER_QUICK_ACCESS
 
 endif #LV_USE_FILE_EXPLORER
 
+config LV_USE_ARGPARSE
+	bool "Argparse"
+	default n
+	help
+		Command line argument parser, based on cofyc/argparse. Used by the remote control commands.
+
 endmenu

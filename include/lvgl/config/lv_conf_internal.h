@@ -4455,6 +4455,14 @@
     #endif
 #endif
 
+#ifndef LV_USE_ARGPARSE
+    #ifdef CONFIG_LV_USE_ARGPARSE
+        #define LV_USE_ARGPARSE CONFIG_LV_USE_ARGPARSE
+    #else
+        #define LV_USE_ARGPARSE 0
+    #endif
+#endif
+
 
 
 /*============================================================================

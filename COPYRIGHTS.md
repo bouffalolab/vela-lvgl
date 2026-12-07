@@ -1,6 +1,12 @@
 LVGL uses the following third-party libraries.
 Each entry lists its SPDX license expression below. The full license text is, for most libraries, found in the corresponding library folder (see the paths); some libraries only reference their license rather than shipping the full text. A machine-readable inventory is available in `sbom/`.
 
+**Argparse (Command line argument parser)**
+- Path: src/libs/argparse
+- Source: https://github.com/cofyc/argparse
+- License: MIT
+- Note: Modified for LVGL: output goes through the LVGL log, a hexadecimal option type is added and the parser never calls exit().
+
 **Barcode (Barcode generator)**
 - Path: src/libs/barcode
 - Source: https://github.com/fhunleth/code128
