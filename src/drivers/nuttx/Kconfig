@@ -33,6 +33,14 @@ config LV_NUTTX_VSYNC_TIMER_PERIOD
 		While a VSYNC event is subscribed to, send it every this many milliseconds if the framebuffer
 		does not report one in time. A VSYNC that does arrive restarts the period.
 
+config LV_NUTTX_CONTROL_PIPE_NAME
+	string "Control pipe name"
+	depends on LV_USE_NUTTX_LIBUV
+	depends on LV_USE_REMOTE_CTRL
+	default "/tmp/lvgl-control"
+	help
+		Path of the local socket on which the libuv loop receives the remote control commands, e.g. from lvctl.
+
 config LV_USE_NUTTX_CUSTOM_INIT
 	bool "Custom init API"
 	default n

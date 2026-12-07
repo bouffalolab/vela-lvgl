@@ -1726,6 +1726,11 @@
  */
 #define LV_NUTTX_VSYNC_TIMER_PERIOD 33
 
+#if LV_USE_REMOTE_CTRL
+/** Path of the local socket on which the libuv loop receives the remote control commands, e.g. from lvctl. */
+#define LV_NUTTX_CONTROL_PIPE_NAME "/tmp/lvgl-control"
+
+#endif /*LV_USE_REMOTE_CTRL*/
 #endif /*LV_USE_NUTTX_LIBUV*/
 
 /** Skip the display and input device creation in lv_nuttx_init() so the application can set them up itself. */

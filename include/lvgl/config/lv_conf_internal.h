@@ -3477,6 +3477,14 @@
     #endif
 #endif
 
+#ifndef LV_NUTTX_CONTROL_PIPE_NAME
+    #ifdef CONFIG_LV_NUTTX_CONTROL_PIPE_NAME
+        #define LV_NUTTX_CONTROL_PIPE_NAME CONFIG_LV_NUTTX_CONTROL_PIPE_NAME
+    #else
+        #define LV_NUTTX_CONTROL_PIPE_NAME "/tmp/lvgl-control"
+    #endif
+#endif
+
 #ifndef LV_USE_NUTTX_CUSTOM_INIT
     #ifdef CONFIG_LV_USE_NUTTX_CUSTOM_INIT
         #define LV_USE_NUTTX_CUSTOM_INIT CONFIG_LV_USE_NUTTX_CUSTOM_INIT

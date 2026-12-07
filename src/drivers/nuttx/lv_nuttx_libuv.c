@@ -44,10 +44,20 @@ typedef struct {
     const char * name;
 } lv_nuttx_uv_input_ctx_t;
 
+#if LV_USE_REMOTE_CTRL
+typedef struct {
+    uv_pipe_t server_pipe;
+    lv_remote_ctrl_ctx_t * remote_ctrl_ctx;
+} lv_nuttx_uv_control_ctx_t;
+#endif
+
 typedef struct {
     uv_timer_t uv_timer;
     lv_nuttx_uv_fb_ctx_t fb_ctx;
     lv_nuttx_uv_input_ctx_t input_ctx[LV_NUTTX_UV_INPUT_NUM];
+#if LV_USE_REMOTE_CTRL
+    lv_nuttx_uv_control_ctx_t control_ctx;
+#endif
     int32_t ref_count;
 } lv_nuttx_uv_ctx_t;
 
@@ -72,6 +82,9 @@ static int lv_nuttx_uv_input_start(uv_loop_t * loop, lv_nuttx_uv_ctx_t * uv_ctx,
                                    lv_indev_t * indev, const char * name);
 static int lv_nuttx_uv_input_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_ctx);
 static void lv_nuttx_uv_input_deinit(lv_nuttx_uv_ctx_t * uv_ctx);
+
+static int lv_nuttx_uv_control_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_ctx);
+static void lv_nuttx_uv_control_deinit(lv_nuttx_uv_ctx_t * uv_ctx);
 
 /**********************
  *  STATIC VARIABLES
@@ -110,6 +123,11 @@ void * lv_nuttx_uv_init(lv_nuttx_uv_t * uv_info)
         goto err_out;
     }
 
+    if((ret = lv_nuttx_uv_control_init(uv_info, uv_ctx)) < 0) {
+        LV_LOG_ERROR("lv_nuttx_uv_control_init fail : %d", ret);
+        goto err_out;
+    }
+
     return uv_ctx;
 
 err_out:
@@ -123,6 +141,7 @@ void lv_nuttx_uv_deinit(void ** data)
     lv_nuttx_uv_ctx_t * uv_ctx = *data;
 
     if(uv_ctx == NULL) return;
+    lv_nuttx_uv_control_deinit(uv_ctx);
     lv_nuttx_uv_input_deinit(uv_ctx);
     lv_nuttx_uv_fb_deinit(uv_ctx);
     lv_nuttx_uv_timer_deinit(uv_ctx);
@@ -424,6 +443,145 @@ static void lv_nuttx_uv_input_deinit(lv_nuttx_uv_ctx_t * uv_ctx)
     }
     LV_LOG_USER("Done");
 }
+
+#if LV_USE_REMOTE_CTRL
+
+static void lv_nuttx_uv_control_client_deinit_cb(uv_handle_t * client)
+{
+    lv_free(client);
+}
+
+static void lv_nuttx_uv_control_client_alloc_cb(uv_handle_t * client, size_t size, uv_buf_t * buf)
+{
+    LV_UNUSED(client);
+
+    buf->base = lv_malloc(size);
+    buf->len = buf->base ? size : 0;
+}
+
+static void lv_nuttx_uv_control_client_read_cb(uv_stream_t * client, ssize_t nread, const uv_buf_t * buf)
+{
+    if(nread == sizeof(lv_remote_ctrl_args_t)) {
+        lv_nuttx_uv_ctx_t * uv_ctx = uv_handle_get_data((uv_handle_t *)client);
+        const lv_remote_ctrl_args_t * args = (const lv_remote_ctrl_args_t *)buf->base;
+        lv_remote_ctrl_execute(uv_ctx->control_ctx.remote_ctrl_ctx, args);
+    }
+    else if(nread < 0) {
+        if(nread != UV_EOF) {
+            LV_LOG_ERROR("uv_read failed: %s", uv_strerror((int)nread));
+        }
+        uv_close((uv_handle_t *)client, lv_nuttx_uv_control_client_deinit_cb);
+    }
+    else if(nread > 0) {
+        LV_LOG_WARN("unexpected data received: %zd", nread);
+    }
+
+    lv_free(buf->base);
+}
+
+static void lv_nuttx_uv_control_server_accept_cb(uv_stream_t * server, int status)
+{
+    lv_nuttx_uv_ctx_t * uv_ctx = uv_handle_get_data((uv_handle_t *)server);
+    int ret;
+
+    if(status < 0) {
+        LV_LOG_ERROR("uv_listen failed: %s", uv_strerror(status));
+        return;
+    }
+
+    uv_pipe_t * client = lv_malloc(sizeof(uv_pipe_t));
+    LV_ASSERT_MALLOC(client);
+    if(client == NULL) return;
+
+    if((ret = uv_pipe_init(server->loop, client, 0)) < 0) {
+        LV_LOG_ERROR("uv_pipe_init failed: %s", uv_strerror(ret));
+        lv_free(client);
+        return;
+    }
+
+    uv_handle_set_data((uv_handle_t *)client, uv_ctx);
+
+    if((ret = uv_accept(server, (uv_stream_t *)client)) < 0) {
+        LV_LOG_ERROR("uv_accept failed: %s", uv_strerror(ret));
+        uv_close((uv_handle_t *)client, lv_nuttx_uv_control_client_deinit_cb);
+        return;
+    }
+
+    uv_read_start((uv_stream_t *)client, lv_nuttx_uv_control_client_alloc_cb, lv_nuttx_uv_control_client_read_cb);
+}
+
+static int lv_nuttx_uv_control_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_ctx)
+{
+    lv_nuttx_uv_control_ctx_t * control_ctx = &uv_ctx->control_ctx;
+    uv_pipe_t * server = &control_ctx->server_pipe;
+    int ret;
+
+    LV_ASSERT(uv_info->loop != NULL);
+
+    /* The control pipe is optional, a failure here must not stop the UI. */
+    control_ctx->remote_ctrl_ctx = lv_remote_ctrl_create();
+    if(control_ctx->remote_ctrl_ctx == NULL) {
+        LV_LOG_ERROR("lv_remote_ctrl_create failed");
+        return 0;
+    }
+
+    if((ret = uv_pipe_init(uv_info->loop, server, 0)) < 0) {
+        LV_LOG_ERROR("uv_pipe_init failed: %s", uv_strerror(ret));
+        goto err_out;
+    }
+
+    uv_handle_set_data((uv_handle_t *)server, uv_ctx);
+    uv_ctx->ref_count++;
+
+    if((ret = uv_pipe_bind(server, LV_NUTTX_CONTROL_PIPE_NAME)) < 0) {
+        LV_LOG_ERROR("uv_pipe_bind failed: %s", uv_strerror(ret));
+        uv_close((uv_handle_t *)server, lv_nuttx_uv_deinit_cb);
+        goto err_out;
+    }
+
+    if((ret = uv_listen((uv_stream_t *)server, 8, lv_nuttx_uv_control_server_accept_cb)) < 0) {
+        LV_LOG_ERROR("uv_listen failed: %s", uv_strerror(ret));
+        uv_close((uv_handle_t *)server, lv_nuttx_uv_deinit_cb);
+        goto err_out;
+    }
+
+    LV_LOG_USER("lvgl control server start OK");
+    return 0;
+
+err_out:
+    lv_remote_ctrl_destroy(control_ctx->remote_ctrl_ctx);
+    control_ctx->remote_ctrl_ctx = NULL;
+    return 0;
+}
+
+static void lv_nuttx_uv_control_deinit(lv_nuttx_uv_ctx_t * uv_ctx)
+{
+    lv_nuttx_uv_control_ctx_t * control_ctx = &uv_ctx->control_ctx;
+
+    /* Not set when the init failed, the server pipe is already closed then. */
+    if(control_ctx->remote_ctrl_ctx == NULL) return;
+
+    lv_remote_ctrl_destroy(control_ctx->remote_ctrl_ctx);
+    control_ctx->remote_ctrl_ctx = NULL;
+    uv_close((uv_handle_t *)&control_ctx->server_pipe, lv_nuttx_uv_deinit_cb);
+    LV_LOG_USER("Done");
+}
+
+#else
+
+static int lv_nuttx_uv_control_init(lv_nuttx_uv_t * uv_info, lv_nuttx_uv_ctx_t * uv_ctx)
+{
+    LV_UNUSED(uv_info);
+    LV_UNUSED(uv_ctx);
+    return 0;
+}
+
+static void lv_nuttx_uv_control_deinit(lv_nuttx_uv_ctx_t * uv_ctx)
+{
+    LV_UNUSED(uv_ctx);
+}
+
+#endif /*LV_USE_REMOTE_CTRL*/
 
 #endif /*LV_USE_NUTTX_LIBUV*/
 
