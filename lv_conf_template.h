@@ -2321,6 +2321,14 @@
 /** Command line argument parser, based on cofyc/argparse. Used by the remote control commands. */
 #define LV_USE_ARGPARSE 0
 
+#if LV_USE_ARGPARSE
+/** Run commands sent by an external tool, such as lvctl on NuttX, to inspect and control the running UI:
+ *  objects, displays, input devices, timers, animations, draw units, snapshots, the profiler and the
+ *  redraw area overlay.
+ */
+#define LV_USE_REMOTE_CTRL 0
+
+#endif /*LV_USE_ARGPARSE*/
 
 
 /*============================================================================

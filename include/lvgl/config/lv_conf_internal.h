@@ -4463,6 +4463,14 @@
     #endif
 #endif
 
+#ifndef LV_USE_REMOTE_CTRL
+    #ifdef CONFIG_LV_USE_REMOTE_CTRL
+        #define LV_USE_REMOTE_CTRL CONFIG_LV_USE_REMOTE_CTRL
+    #else
+        #define LV_USE_REMOTE_CTRL 0
+    #endif
+#endif
+
 
 
 /*============================================================================
@@ -5642,6 +5650,10 @@ LV_EXPORT_CONST_INT(LV_DRAW_BUF_ALIGN);
 
 #if LV_USE_NANOVG_TEST_HEADLESS && !(LV_USE_DRAW_NANOVG && LV_USE_TEST)
     #error "LV_USE_NANOVG_TEST_HEADLESS requires LV_USE_DRAW_NANOVG && LV_USE_TEST (Kconfig depends on)"
+#endif
+
+#if LV_USE_REMOTE_CTRL && !(LV_USE_ARGPARSE)
+    #error "LV_USE_REMOTE_CTRL requires LV_USE_ARGPARSE (Kconfig depends on)"
 #endif
 
 #if LV_GLOBAL_USE_CUSTOM_INCLUDE && !(LV_ENABLE_GLOBAL_CUSTOM)

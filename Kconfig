@@ -3518,6 +3518,15 @@ config LV_USE_ARGPARSE
 	help
 		Command line argument parser, based on cofyc/argparse. Used by the remote control commands.
 
+config LV_USE_REMOTE_CTRL
+	bool "Remote control"
+	depends on LV_USE_ARGPARSE
+	default n
+	help
+		Run commands sent by an external tool, such as lvctl on NuttX, to inspect and control the running UI:
+		objects, displays, input devices, timers, animations, draw units, snapshots, the profiler and the
+		redraw area overlay.
+
 endmenu
 menu "Build"
 

@@ -196,6 +196,7 @@
 #include "osal/lv_windows.h"
 #include "others/file_explorer/lv_file_explorer_private.h"
 #include "others/fragment/lv_fragment_private.h"
+#include "others/remote_ctrl/lv_remote_ctrl_private.h"
 #include "others/translation/lv_translation_private.h"
 #include "stdlib/builtin/lv_tlsf.h"
 #include "stdlib/builtin/lv_tlsf_private.h"
