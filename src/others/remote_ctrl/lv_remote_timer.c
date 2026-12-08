@@ -13,6 +13,9 @@
 
 #include "../../libs/argparse/argparse.h"
 #include "../../misc/lv_timer_private.h"
+#include "../../display/lv_display_private.h"
+#include "../../indev/lv_indev_private.h"
+#include "../../core/lv_global.h"
 
 /*********************
  *      DEFINES
@@ -25,7 +28,6 @@
 typedef struct {
     lv_timer_t * ori_timer;
     lv_timer_cb_t ori_timer_cb;
-    void * ori_user_data;
 } timer_ctx_t;
 
 /**********************
@@ -35,6 +37,11 @@ typedef struct {
 /**********************
  *  STATIC VARIABLES
  **********************/
+
+/* The hook callback finds its context here, the hooked timer keeps its
+ * user_data: LVGL also runs some timer callbacks directly with it, e.g.
+ * lv_refr_now() with the refresh timer. One hook at a time. */
+static timer_ctx_t * hook_ctx;
 
 /**********************
  *      MACROS
@@ -65,18 +72,36 @@ static void destructor_cb(void * ctx)
 
 static void timer_hook_cb(lv_timer_t * timer)
 {
-    timer_ctx_t * ctx = lv_timer_get_user_data(timer);
+    lv_timer_cb_t ori_timer_cb = hook_ctx->ori_timer_cb;
 
-    /* change user_data to original user_data */
-    timer->user_data = ctx->ori_user_data;
-
+    /* The callback may delete the timer, do not touch it afterwards */
     uint32_t start = lv_tick_get();
-    ctx->ori_timer_cb(timer);
-    LV_LOG_USER("timer_cb: %p, cost: %" LV_PRIu32 " ms", (void *)(lv_uintptr_t)ctx->ori_timer_cb, lv_tick_elaps(start));
+    ori_timer_cb(timer);
+    LV_LOG_USER("timer_cb: %p, cost: %" LV_PRIu32 " ms", (void *)(lv_uintptr_t)ori_timer_cb, lv_tick_elaps(start));
     LV_UNUSED(start);
+}
 
-    /* restore user_data */
-    timer->user_data = ctx;
+/* LVGL keeps these timers, deleting one leaves its pointer dangling */
+static bool timer_is_lvgl_internal(const lv_timer_t * timer)
+{
+    if(timer == lv_anim_get_timer()) return true;
+
+#if LV_USE_MEM_MONITOR
+    if(timer == LV_GLOBAL_DEFAULT()->sysmon_mem.timer) return true;
+#endif
+
+    for(lv_display_t * disp = lv_display_get_next(NULL); disp; disp = lv_display_get_next(disp)) {
+        if(timer == disp->refr_timer) return true;
+#if LV_USE_PERF_MONITOR
+        if(timer == disp->perf_sysmon_backend.timer) return true;
+#endif
+    }
+
+    for(lv_indev_t * indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
+        if(timer == indev->read_timer) return true;
+    }
+
+    return false;
 }
 
 static void dump_timer_info(lv_timer_t * timer)
@@ -155,10 +180,9 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
         }
 
         lv_timer_set_cb(timer_ctx->ori_timer, timer_ctx->ori_timer_cb);
-        lv_timer_set_user_data(timer_ctx->ori_timer, timer_ctx->ori_user_data);
         timer_ctx->ori_timer = NULL;
         timer_ctx->ori_timer_cb = NULL;
-        timer_ctx->ori_user_data = NULL;
+        hook_ctx = NULL;
         LV_LOG_USER("timer unhooked");
         return LV_RESULT_OK;
     }
@@ -194,28 +218,32 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
     }
 
     if(hook > 0) {
-        if(timer_ctx->ori_timer_cb) {
-            LV_LOG_WARN("timer hook: %p already set", (void *)(lv_uintptr_t)timer_ctx->ori_timer_cb);
+        if(hook_ctx) {
+            LV_LOG_WARN("timer hook: %p already set", (void *)(lv_uintptr_t)hook_ctx->ori_timer_cb);
             return LV_RESULT_INVALID;
         }
 
         timer_ctx->ori_timer = timer;
         timer_ctx->ori_timer_cb = timer->timer_cb;
-        timer_ctx->ori_user_data = timer->user_data;
+        hook_ctx = timer_ctx;
 
         lv_timer_set_cb(timer, timer_hook_cb);
-        lv_timer_set_user_data(timer, timer_ctx);
-        LV_LOG_USER("timer hooked: %p, user_data: %p", (void *)(lv_uintptr_t)timer_ctx->ori_timer_cb, timer_ctx->ori_user_data);
+        LV_LOG_USER("timer hooked: %p, user_data: %p", (void *)(lv_uintptr_t)timer_ctx->ori_timer_cb, timer->user_data);
         return LV_RESULT_OK;
     }
 
     if(delete_timer) {
-        if(timer == timer_ctx->ori_timer) {
-            LV_LOG_USER("clearing timer hooked: %p, user_data: %p", (void *)(lv_uintptr_t)timer_ctx->ori_timer_cb,
-                        timer_ctx->ori_user_data);
-            timer_ctx->ori_timer = NULL;
-            timer_ctx->ori_timer_cb = NULL;
-            timer_ctx->ori_user_data = NULL;
+        if(timer_is_lvgl_internal(timer)) {
+            LV_LOG_WARN("timer %p is used by LVGL, not deleted", (void *)timer);
+            return LV_RESULT_INVALID;
+        }
+
+        if(hook_ctx && timer == hook_ctx->ori_timer) {
+            LV_LOG_USER("clearing timer hooked: %p, user_data: %p", (void *)(lv_uintptr_t)hook_ctx->ori_timer_cb,
+                        timer->user_data);
+            hook_ctx->ori_timer = NULL;
+            hook_ctx->ori_timer_cb = NULL;
+            hook_ctx = NULL;
         }
 
         lv_timer_delete(timer);

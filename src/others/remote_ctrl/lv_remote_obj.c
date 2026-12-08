@@ -14,6 +14,8 @@
 #include "../../libs/argparse/argparse.h"
 #include "../../misc/lv_event_private.h"
 #include "../../misc/lv_utils.h"
+#include "../../display/lv_display_private.h"
+#include "../../indev/lv_indev_private.h"
 
 /*********************
  *      DEFINES
@@ -78,6 +80,33 @@ static void constructor_cb(void * ctx)
 static void destructor_cb(void * ctx)
 {
     LV_UNUSED(ctx);
+}
+
+/* The display keeps these objects, deleting one leaves its pointer dangling */
+static bool obj_is_display_internal(const lv_obj_t * obj)
+{
+    for(lv_display_t * disp = lv_display_get_next(NULL); disp; disp = lv_display_get_next(disp)) {
+        if(obj == disp->act_scr || obj == disp->prev_scr || obj == disp->scr_to_load ||
+           obj == disp->bottom_layer || obj == disp->top_layer || obj == disp->sys_layer) {
+            return true;
+        }
+#if LV_USE_PERF_MONITOR
+        if(obj == disp->perf_label) return true;
+#endif
+#if LV_USE_MEM_MONITOR
+        if(obj == disp->mem_label) return true;
+#endif
+    }
+
+    return false;
+}
+
+/* An indev moves its cursor on every read, it must not keep a deleted one */
+static void obj_release_cursor(const lv_obj_t * obj)
+{
+    for(lv_indev_t * indev = lv_indev_get_next(NULL); indev; indev = lv_indev_get_next(indev)) {
+        if(indev->cursor == obj) indev->cursor = NULL;
+    }
 }
 
 static int style_value_color_cb(struct argparse * self, const struct argparse_option * option)
@@ -389,6 +418,12 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
     }
 
     if(del_obj) {
+        if(obj_is_display_internal(obj)) {
+            LV_LOG_WARN("object %p is used by the display, not deleted", (void *)obj);
+            return LV_RESULT_INVALID;
+        }
+
+        obj_release_cursor(obj);
         LV_LOG_USER("object deleted: %p", (void *)obj);
         lv_obj_delete(obj);
     }

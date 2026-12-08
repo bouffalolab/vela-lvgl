@@ -694,4 +694,127 @@ void test_remote_ctrl_hello(void)
     execute_args(ARRAY_SIZE(argv_set_value), argv_set_value, LV_RESULT_OK);
 }
 
+static void ptr_str(char * buf, size_t size, const void * p)
+{
+    lv_snprintf(buf, size, "%p", p);
+}
+
+static bool timer_exists(const lv_timer_t * timer)
+{
+    for(lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
+        if(t == timer) return true;
+    }
+    return false;
+}
+
+static int user_data_marker;
+static int marker_timer_runs;
+
+static void marker_timer_cb(lv_timer_t * timer)
+{
+    /* The original callback still sees its own user_data while hooked */
+    TEST_ASSERT_EQUAL_PTR(&user_data_marker, lv_timer_get_user_data(timer));
+    marker_timer_runs++;
+}
+
+void test_remote_ctrl_timer_hook_keeps_user_data(void)
+{
+    lv_timer_t * timer = lv_timer_create(marker_timer_cb, 10, &user_data_marker);
+    char timer_buf[32];
+    ptr_str(timer_buf, sizeof(timer_buf), timer);
+
+    const char * argv_hook[] = { "timer", "--timer", timer_buf, "--hook", "1" };
+    execute_args(ARRAY_SIZE(argv_hook), argv_hook, LV_RESULT_OK);
+
+    /* Code that reads user_data outside the callback, e.g. lv_refr_now()
+     * with the refresh timer, must not see the hook context */
+    TEST_ASSERT_EQUAL_PTR(&user_data_marker, lv_timer_get_user_data(timer));
+    marker_timer_runs = 0;
+    lv_test_wait(30);
+    TEST_ASSERT_GREATER_THAN(0, marker_timer_runs);
+
+    const char * argv_unhook[] = { "timer", "--hook", "0" };
+    execute_args(ARRAY_SIZE(argv_unhook), argv_unhook, LV_RESULT_OK);
+    lv_timer_delete(timer);
+}
+
+void test_remote_ctrl_timer_hook_refr_now(void)
+{
+    lv_display_t * disp = lv_display_get_default();
+    char timer_buf[32];
+    ptr_str(timer_buf, sizeof(timer_buf), lv_display_get_refr_timer(disp));
+
+    const char * argv_hook[] = { "timer", "--timer", timer_buf, "--hook", "1" };
+    execute_args(ARRAY_SIZE(argv_hook), argv_hook, LV_RESULT_OK);
+
+    /* lv_refr_now() runs the refresh timer callback with the timer's
+     * user_data as the display; a swapped user_data crashed here */
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(NULL);
+
+    const char * argv_unhook[] = { "timer", "--hook", "0" };
+    execute_args(ARRAY_SIZE(argv_unhook), argv_unhook, LV_RESULT_OK);
+}
+
+void test_remote_ctrl_timer_del_internal(void)
+{
+    lv_display_t * disp = lv_display_get_default();
+    lv_indev_t * indev = lv_test_indev_get_indev(LV_INDEV_TYPE_POINTER);
+    lv_timer_t * internal[] = {
+        lv_display_get_refr_timer(disp),
+        lv_indev_get_read_timer(indev),
+    };
+
+    for(size_t i = 0; i < ARRAY_SIZE(internal); i++) {
+        char timer_buf[32];
+        ptr_str(timer_buf, sizeof(timer_buf), internal[i]);
+        const char * argv_del[] = { "timer", "--timer", timer_buf, "--del" };
+
+        /* LVGL keeps these pointers, deleting them leaves them dangling */
+        execute_args(ARRAY_SIZE(argv_del), argv_del, LV_RESULT_INVALID);
+        TEST_ASSERT_TRUE(timer_exists(internal[i]));
+    }
+}
+
+void test_remote_ctrl_obj_del_internal(void)
+{
+    lv_display_t * disp = lv_display_get_default();
+    lv_obj_t * internal[] = {
+        lv_screen_active(),
+        lv_display_get_layer_sys(disp),
+        lv_display_get_layer_top(disp),
+        lv_display_get_layer_bottom(disp),
+    };
+
+    for(size_t i = 0; i < ARRAY_SIZE(internal); i++) {
+        char obj_buf[32];
+        ptr_str(obj_buf, sizeof(obj_buf), internal[i]);
+        const char * argv_del[] = { "obj", "--obj", obj_buf, "--del" };
+
+        /* The display keeps these pointers */
+        execute_args(ARRAY_SIZE(argv_del), argv_del, LV_RESULT_INVALID);
+        TEST_ASSERT_TRUE(lv_obj_is_valid(internal[i]));
+    }
+}
+
+void test_remote_ctrl_obj_del_cursor(void)
+{
+    lv_indev_t * indev = lv_test_indev_get_indev(LV_INDEV_TYPE_POINTER);
+    char indev_buf[32];
+    ptr_str(indev_buf, sizeof(indev_buf), indev);
+
+    const char * argv_cursor[] = { "indev", "--indev", indev_buf, "--cursor-size", "10" };
+    execute_args(ARRAY_SIZE(argv_cursor), argv_cursor, LV_RESULT_OK);
+
+    char obj_buf[32];
+    ptr_str(obj_buf, sizeof(obj_buf), lv_indev_get_cursor(indev));
+    const char * argv_del[] = { "obj", "--obj", obj_buf, "--del" };
+    execute_args(ARRAY_SIZE(argv_del), argv_del, LV_RESULT_OK);
+
+    /* The indev moves its cursor on every read */
+    TEST_ASSERT_NULL(lv_indev_get_cursor(indev));
+    lv_test_mouse_move_to(20, 20);
+    lv_test_wait(50);
+}
+
 #endif
