@@ -71,9 +71,26 @@ static void constructor_cb(void * ctx)
     draw_ctx->evaluate_task_mask = TASK_MASK_ALL;
 }
 
+static void draw_unhook(draw_ctx_t * draw_ctx)
+{
+    if(draw_ctx->prev_unit) {
+        draw_ctx->prev_unit->next = draw_ctx->ori_unit;
+    }
+    else {
+        _draw_info.unit_head = draw_ctx->ori_unit;
+    }
+
+    lv_memzero(&draw_ctx->hook_unit, sizeof(draw_ctx->hook_unit));
+    draw_ctx->ori_unit = NULL;
+    draw_ctx->prev_unit = NULL;
+}
+
 static void destructor_cb(void * ctx)
 {
-    LV_UNUSED(ctx);
+    draw_ctx_t * draw_ctx = ctx;
+
+    /* The hook unit lives in the context, LVGL would use freed memory */
+    if(draw_ctx->ori_unit) draw_unhook(draw_ctx);
 }
 
 static int32_t dispatch_hook_cb(lv_draw_unit_t * draw_unit, lv_layer_t * layer)
@@ -198,17 +215,8 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
             return LV_RESULT_INVALID;
         }
 
-        if(draw_ctx->prev_unit) {
-            draw_ctx->prev_unit->next = draw_ctx->ori_unit;
-        }
-        else {
-            _draw_info.unit_head = draw_ctx->ori_unit;
-        }
-
         LV_LOG_USER("Unit unhooked: %s", draw_ctx->ori_unit->name);
-        lv_memzero(&draw_ctx->hook_unit, sizeof(draw_ctx->hook_unit));
-        draw_ctx->ori_unit = NULL;
-        draw_ctx->prev_unit = NULL;
+        draw_unhook(draw_ctx);
         return LV_RESULT_OK;
     }
 

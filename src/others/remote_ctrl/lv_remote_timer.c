@@ -34,6 +34,8 @@ typedef struct {
  *  STATIC PROTOTYPES
  **********************/
 
+static void timer_hook_cb(lv_timer_t * timer);
+
 /**********************
  *  STATIC VARIABLES
  **********************/
@@ -65,9 +67,35 @@ static void constructor_cb(void * ctx)
     LV_UNUSED(ctx);
 }
 
+static bool timer_exists(const lv_timer_t * timer)
+{
+    for(lv_timer_t * t = lv_timer_get_next(NULL); t; t = lv_timer_get_next(t)) {
+        if(t == timer) return true;
+    }
+
+    return false;
+}
+
+/* Restore the hooked callback only if the hook is still in place: the
+ * owner, or the callback itself, may have deleted the timer or set a new
+ * callback in the meantime. */
+static bool timer_unhook(timer_ctx_t * timer_ctx)
+{
+    bool hooked = timer_exists(timer_ctx->ori_timer) && timer_ctx->ori_timer->timer_cb == timer_hook_cb;
+
+    if(hooked) lv_timer_set_cb(timer_ctx->ori_timer, timer_ctx->ori_timer_cb);
+    timer_ctx->ori_timer = NULL;
+    timer_ctx->ori_timer_cb = NULL;
+    hook_ctx = NULL;
+    return hooked;
+}
+
 static void destructor_cb(void * ctx)
 {
-    LV_UNUSED(ctx);
+    timer_ctx_t * timer_ctx = ctx;
+
+    /* LVGL would call into the freed context */
+    if(timer_ctx->ori_timer) timer_unhook(timer_ctx);
 }
 
 static void timer_hook_cb(lv_timer_t * timer)
@@ -179,10 +207,11 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
             return LV_RESULT_INVALID;
         }
 
-        lv_timer_set_cb(timer_ctx->ori_timer, timer_ctx->ori_timer_cb);
-        timer_ctx->ori_timer = NULL;
-        timer_ctx->ori_timer_cb = NULL;
-        hook_ctx = NULL;
+        if(!timer_unhook(timer_ctx)) {
+            LV_LOG_WARN("hooked timer was deleted or got a new callback, left as is");
+            return LV_RESULT_INVALID;
+        }
+
         LV_LOG_USER("timer unhooked");
         return LV_RESULT_OK;
     }

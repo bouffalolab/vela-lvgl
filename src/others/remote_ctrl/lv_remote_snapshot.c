@@ -181,10 +181,14 @@ static void destructor_cb(void * ctx)
 {
     snapshot_ctx_t * snapshot_ctx = ctx;
 
-    if(snapshot_ctx->disp) {
-        lv_display_remove_event_cb_with_user_data(snapshot_ctx->disp, on_disp_flush_start, snapshot_ctx);
-        snapshot_ctx->disp = NULL;
+    /* The display may have been deleted, its events with it */
+    for(lv_display_t * d = lv_display_get_next(NULL); d; d = lv_display_get_next(d)) {
+        if(d == snapshot_ctx->disp) {
+            lv_display_remove_event_cb_with_user_data(d, on_disp_flush_start, snapshot_ctx);
+            break;
+        }
     }
+    snapshot_ctx->disp = NULL;
 
     if(snapshot_ctx->buf) {
         lv_draw_buf_destroy(snapshot_ctx->buf);

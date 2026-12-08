@@ -776,6 +776,30 @@ void test_remote_ctrl_timer_del_internal(void)
     }
 }
 
+void test_remote_ctrl_timer_hook_timer_deleted(void)
+{
+    lv_timer_t * timer = lv_timer_create(dummy_timer_cb, 1000, NULL);
+    char timer_buf[32];
+    ptr_str(timer_buf, sizeof(timer_buf), timer);
+
+    const char * argv_hook[] = { "timer", "--timer", timer_buf, "--hook", "1" };
+    execute_args(ARRAY_SIZE(argv_hook), argv_hook, LV_RESULT_OK);
+
+    /* The owner deletes the timer behind remote_ctrl's back */
+    lv_timer_delete(timer);
+
+    /* Unhooking must not write to the freed timer */
+    const char * argv_unhook[] = { "timer", "--hook", "0" };
+    execute_args(ARRAY_SIZE(argv_unhook), argv_unhook, LV_RESULT_INVALID);
+
+    /* And a new hook can be set */
+    timer = lv_timer_create(dummy_timer_cb, 1000, NULL);
+    ptr_str(timer_buf, sizeof(timer_buf), timer);
+    execute_args(ARRAY_SIZE(argv_hook), argv_hook, LV_RESULT_OK);
+    execute_args(ARRAY_SIZE(argv_unhook), argv_unhook, LV_RESULT_OK);
+    lv_timer_delete(timer);
+}
+
 void test_remote_ctrl_obj_del_internal(void)
 {
     lv_display_t * disp = lv_display_get_default();
@@ -815,6 +839,142 @@ void test_remote_ctrl_obj_del_cursor(void)
     TEST_ASSERT_NULL(lv_indev_get_cursor(indev));
     lv_test_mouse_move_to(20, 20);
     lv_test_wait(50);
+}
+
+static void dummy_event_cb(lv_event_t * e)
+{
+    LV_UNUSED(e);
+}
+
+void test_remote_ctrl_event_hook_owner_deleted(void)
+{
+    lv_obj_t * obj = lv_obj_create(lv_screen_active());
+    lv_obj_add_event_cb(obj, dummy_event_cb, LV_EVENT_CLICKED, NULL);
+    char dsc_buf[32];
+    ptr_str(dsc_buf, sizeof(dsc_buf), lv_obj_get_event_dsc(obj, 0));
+
+    const char * argv_hook[] = { "obj", "--hook-event", "--event-dsc", dsc_buf };
+    execute_args(ARRAY_SIZE(argv_hook), argv_hook, LV_RESULT_OK);
+
+    /* Deleting the object frees the hooked descriptor */
+    lv_obj_delete(obj);
+
+    /* Unhooking must not write to the freed descriptor */
+    const char * argv_unhook[] = { "obj", "--hook-event" };
+    execute_args(ARRAY_SIZE(argv_unhook), argv_unhook, LV_RESULT_INVALID);
+
+    /* A pointer that is no object's event descriptor is refused */
+    ptr_str(dsc_buf, sizeof(dsc_buf), &user_data_marker);
+    execute_args(ARRAY_SIZE(argv_hook), argv_hook, LV_RESULT_INVALID);
+}
+
+void test_remote_ctrl_destroy_with_hooks(void)
+{
+    lv_remote_ctrl_ctx_t * ctx = lv_remote_ctrl_create();
+    TEST_ASSERT_NOT_NULL(ctx);
+
+    lv_timer_t * timer = lv_timer_create(dummy_timer_cb, 10, NULL);
+    lv_obj_t * obj = lv_obj_create(lv_screen_active());
+    lv_obj_add_event_cb(obj, dummy_event_cb, LV_EVENT_CLICKED, NULL);
+
+    char timer_buf[32];
+    char dsc_buf[32];
+    char unit_buf[32];
+    ptr_str(timer_buf, sizeof(timer_buf), timer);
+    ptr_str(dsc_buf, sizeof(dsc_buf), lv_obj_get_event_dsc(obj, 0));
+    ptr_str(unit_buf, sizeof(unit_buf), _draw_info.unit_head);
+
+    const char * argv_timer[] = { "timer", "--timer", timer_buf, "--hook", "1" };
+    const char * argv_event[] = { "obj", "--hook-event", "--event-dsc", dsc_buf };
+    const char * argv_draw[] = { "draw", "--unit", unit_buf, "--hook", "1" };
+    const char ** cmds[] = { argv_timer, argv_event, argv_draw };
+    const int argcs[] = { ARRAY_SIZE(argv_timer), ARRAY_SIZE(argv_event), ARRAY_SIZE(argv_draw) };
+    for(size_t i = 0; i < ARRAY_SIZE(cmds); i++) {
+        lv_remote_ctrl_args_t args;
+        TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_args_init(&args, argcs[i], cmds[i]));
+        TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_execute(ctx, &args));
+    }
+
+    /* The hooks point into ctx, destroying it must remove them */
+    lv_remote_ctrl_destroy(ctx);
+    lv_obj_send_event(obj, LV_EVENT_CLICKED, NULL);
+    lv_obj_invalidate(obj);
+    lv_test_wait(30);
+    lv_refr_now(NULL);
+
+    lv_obj_delete(obj);
+    lv_timer_delete(timer);
+}
+
+static void owner_new_timer_cb(lv_timer_t * timer)
+{
+    LV_UNUSED(timer);
+}
+
+void test_remote_ctrl_timer_hook_owner_changed_cb(void)
+{
+    lv_timer_t * timer = lv_timer_create(dummy_timer_cb, 1000, NULL);
+    char timer_buf[32];
+    ptr_str(timer_buf, sizeof(timer_buf), timer);
+    const char * argv_hook[] = { "timer", "--timer", timer_buf, "--hook", "1" };
+    const char * argv_unhook[] = { "timer", "--hook", "0" };
+
+    /* The owner sets a new callback while the hook is in place: unhooking
+     * must keep it, not put the callback from hook time back */
+    execute_args(ARRAY_SIZE(argv_hook), argv_hook, LV_RESULT_OK);
+    lv_timer_set_cb(timer, owner_new_timer_cb);
+    execute_args(ARRAY_SIZE(argv_unhook), argv_unhook, LV_RESULT_INVALID);
+    TEST_ASSERT_EQUAL_PTR(owner_new_timer_cb, timer->timer_cb);
+
+    /* Same when the context is destroyed with the hook in place */
+    lv_timer_set_cb(timer, dummy_timer_cb);
+    lv_remote_ctrl_ctx_t * ctx = lv_remote_ctrl_create();
+    lv_remote_ctrl_args_t args;
+    TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_args_init(&args, ARRAY_SIZE(argv_hook), argv_hook));
+    TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_execute(ctx, &args));
+    lv_timer_set_cb(timer, owner_new_timer_cb);
+    lv_remote_ctrl_destroy(ctx);
+    TEST_ASSERT_EQUAL_PTR(owner_new_timer_cb, timer->timer_cb);
+
+    lv_timer_delete(timer);
+}
+
+static void other_event_cb(lv_event_t * e)
+{
+    LV_UNUSED(e);
+}
+
+void test_remote_ctrl_event_hook_changed_cb(void)
+{
+    lv_obj_t * obj = lv_obj_create(lv_screen_active());
+    lv_obj_add_event_cb(obj, dummy_event_cb, LV_EVENT_CLICKED, NULL);
+    lv_event_dsc_t * dsc = lv_obj_get_event_dsc(obj, 0);
+    char dsc_buf[32];
+    ptr_str(dsc_buf, sizeof(dsc_buf), dsc);
+    const char * argv_hook[] = { "obj", "--hook-event", "--event-dsc", dsc_buf };
+    const char * argv_unhook[] = { "obj", "--hook-event" };
+
+    /* Someone else rewrites the descriptor while it is hooked (there is no
+     * public setter, the test writes it): unhooking must keep that */
+    execute_args(ARRAY_SIZE(argv_hook), argv_hook, LV_RESULT_OK);
+    dsc->cb = other_event_cb;
+    dsc->user_data = &user_data_marker;
+    execute_args(ARRAY_SIZE(argv_unhook), argv_unhook, LV_RESULT_INVALID);
+    TEST_ASSERT_EQUAL_PTR(other_event_cb, dsc->cb);
+    TEST_ASSERT_EQUAL_PTR(&user_data_marker, dsc->user_data);
+
+    /* Same when the context is destroyed with the hook in place */
+    dsc->cb = dummy_event_cb;
+    dsc->user_data = NULL;
+    lv_remote_ctrl_ctx_t * ctx = lv_remote_ctrl_create();
+    lv_remote_ctrl_args_t args;
+    TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_args_init(&args, ARRAY_SIZE(argv_hook), argv_hook));
+    TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_execute(ctx, &args));
+    dsc->cb = other_event_cb;
+    lv_remote_ctrl_destroy(ctx);
+    TEST_ASSERT_EQUAL_PTR(other_event_cb, dsc->cb);
+
+    lv_obj_delete(obj);
 }
 
 #endif

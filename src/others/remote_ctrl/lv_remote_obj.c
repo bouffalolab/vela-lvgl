@@ -26,6 +26,7 @@
  **********************/
 
 typedef struct {
+    lv_obj_t * owner; /* The object the hooked descriptor belongs to */
     lv_event_dsc_t * ori_event_dsc_ptr;
     lv_event_dsc_t ori_event_dsc;
     lv_event_dsc_t hook_event_dsc;
@@ -77,9 +78,75 @@ static void constructor_cb(void * ctx)
     obj_ctx->hook_event_dsc.user_data = ctx;
 }
 
+typedef struct {
+    const lv_event_dsc_t * dsc;
+    lv_obj_t * owner;
+} find_dsc_t;
+
+static bool obj_has_event_dsc(lv_obj_t * obj, const lv_event_dsc_t * dsc)
+{
+    uint32_t cnt = lv_obj_get_event_count(obj);
+    for(uint32_t i = 0; i < cnt; i++) {
+        if(lv_obj_get_event_dsc(obj, i) == dsc) return true;
+    }
+
+    return false;
+}
+
+static lv_obj_tree_walk_res_t find_dsc_cb(lv_obj_t * obj, void * user_data)
+{
+    find_dsc_t * find = user_data;
+
+    if(!obj_has_event_dsc(obj, find->dsc)) return LV_OBJ_TREE_WALK_NEXT;
+    find->owner = obj;
+    return LV_OBJ_TREE_WALK_END;
+}
+
+/* NULL if dsc is not an event descriptor of any object */
+static lv_obj_t * event_dsc_owner(const lv_event_dsc_t * dsc)
+{
+    find_dsc_t find = { dsc, NULL };
+
+    for(lv_display_t * disp = lv_display_get_next(NULL); disp; disp = lv_display_get_next(disp)) {
+        for(uint32_t i = 0; i < disp->screen_cnt && !find.owner; i++) {
+            lv_obj_tree_walk(disp->screens[i], find_dsc_cb, &find);
+        }
+        if(find.owner) break;
+    }
+
+    return find.owner;
+}
+
+/* Deleting the owner frees the hooked descriptor, forget it */
+static void owner_delete_cb(lv_event_t * e)
+{
+    obj_ctx_t * obj_ctx = lv_event_get_user_data(e);
+
+    obj_ctx->ori_event_dsc_ptr = NULL;
+    obj_ctx->owner = NULL;
+}
+
+/* Restore the descriptor only if its owner still has it and it still
+ * carries this hook: it may have been removed or rewritten meanwhile */
+static bool event_unhook(obj_ctx_t * obj_ctx)
+{
+    lv_event_dsc_t * dsc = obj_ctx->ori_event_dsc_ptr;
+    bool hooked = obj_has_event_dsc(obj_ctx->owner, dsc) &&
+                  dsc->cb == obj_event_hook_cb && dsc->user_data == obj_ctx;
+
+    if(hooked) *dsc = obj_ctx->ori_event_dsc;
+    lv_obj_remove_event_cb_with_user_data(obj_ctx->owner, owner_delete_cb, obj_ctx);
+    obj_ctx->ori_event_dsc_ptr = NULL;
+    obj_ctx->owner = NULL;
+    return hooked;
+}
+
 static void destructor_cb(void * ctx)
 {
-    LV_UNUSED(ctx);
+    obj_ctx_t * obj_ctx = ctx;
+
+    /* LVGL would call into the freed context */
+    if(obj_ctx->ori_event_dsc_ptr) event_unhook(obj_ctx);
 }
 
 /* The display keeps these objects, deleting one leaves its pointer dangling */
@@ -318,6 +385,12 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
                 return LV_RESULT_INVALID;
             }
 
+            lv_obj_t * owner = event_dsc_owner(event_dsc);
+            if(!owner) {
+                LV_LOG_WARN("%p is not an object event descriptor", (void *)event_dsc);
+                return LV_RESULT_INVALID;
+            }
+
             obj_ctx->hook_event_dsc.filter = event_dsc->filter;
 #if LV_USE_EXT_DATA
             /* Keep the external data, it is passed to the callback with the event */
@@ -325,6 +398,8 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
 #endif
             obj_ctx->ori_event_dsc = *event_dsc;
             obj_ctx->ori_event_dsc_ptr = event_dsc;
+            obj_ctx->owner = owner;
+            lv_obj_add_event_cb(owner, owner_delete_cb, LV_EVENT_DELETE, obj_ctx);
             LV_LOG_USER("event hook: %p added", (void *)event_dsc);
             dump_event_dsc_info(event_dsc);
 
@@ -338,10 +413,14 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
             return LV_RESULT_INVALID;
         }
 
-        /* restore event descriptor */
-        *obj_ctx->ori_event_dsc_ptr = obj_ctx->ori_event_dsc;
-        LV_LOG_USER("event hook: %p removed", (void *)obj_ctx->ori_event_dsc_ptr);
-        obj_ctx->ori_event_dsc_ptr = NULL;
+        lv_event_dsc_t * dsc = obj_ctx->ori_event_dsc_ptr;
+        if(!event_unhook(obj_ctx)) {
+            LV_LOG_WARN("event hook: %p was removed or rewritten, left as is", (void *)dsc);
+            return LV_RESULT_INVALID;
+        }
+
+        LV_LOG_USER("event hook: %p removed", (void *)dsc);
+        LV_UNUSED(dsc);
         return LV_RESULT_OK;
     }
 
