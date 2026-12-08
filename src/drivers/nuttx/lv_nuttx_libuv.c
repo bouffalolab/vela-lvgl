@@ -448,6 +448,8 @@ static void lv_nuttx_uv_input_deinit(lv_nuttx_uv_ctx_t * uv_ctx)
 
 static void lv_nuttx_uv_control_client_deinit_cb(uv_handle_t * client)
 {
+    /* Release the uv ctx reference taken at accept, this may free the uv ctx */
+    lv_nuttx_uv_deinit_cb(client);
     lv_free(client);
 }
 
@@ -464,7 +466,11 @@ static void lv_nuttx_uv_control_client_read_cb(uv_stream_t * client, ssize_t nre
     if(nread == sizeof(lv_remote_ctrl_args_t)) {
         lv_nuttx_uv_ctx_t * uv_ctx = uv_handle_get_data((uv_handle_t *)client);
         const lv_remote_ctrl_args_t * args = (const lv_remote_ctrl_args_t *)buf->base;
-        lv_remote_ctrl_execute(uv_ctx->control_ctx.remote_ctrl_ctx, args);
+
+        /* The client may outlive lv_nuttx_uv_deinit(), drop its commands then */
+        if(uv_ctx->control_ctx.remote_ctrl_ctx) {
+            lv_remote_ctrl_execute(uv_ctx->control_ctx.remote_ctrl_ctx, args);
+        }
     }
     else if(nread < 0) {
         if(nread != UV_EOF) {
@@ -500,6 +506,7 @@ static void lv_nuttx_uv_control_server_accept_cb(uv_stream_t * server, int statu
     }
 
     uv_handle_set_data((uv_handle_t *)client, uv_ctx);
+    uv_ctx->ref_count++;
 
     if((ret = uv_accept(server, (uv_stream_t *)client)) < 0) {
         LV_LOG_ERROR("uv_accept failed: %s", uv_strerror(ret));
