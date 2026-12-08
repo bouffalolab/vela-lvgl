@@ -95,7 +95,22 @@ lv_result_t lv_remote_ctrl_execute(lv_remote_ctrl_ctx_t * ctx, const lv_remote_c
 {
     LV_ASSERT_NULL(ctx);
     LV_ASSERT_NULL(args);
-    LV_ASSERT(args->argc <= LV_REMOTE_CTRL_ARGC_MAX);
+
+    /* args come from a socket, check what lv_remote_ctrl_args_init()
+     * guarantees: argc in range, the first argument at 0, every offset in
+     * the buffer, and the buffer NUL terminated */
+    if(args->argc < 1 || args->argc > LV_REMOTE_CTRL_ARGC_MAX || args->argv_offsets[0] != 0 ||
+       args->argv_buf[sizeof(args->argv_buf) - 1] != '\0') {
+        LV_LOG_WARN("Invalid arguments");
+        return LV_RESULT_INVALID;
+    }
+
+    for(int cnt = 0; cnt < args->argc; cnt++) {
+        if(args->argv_offsets[cnt] >= sizeof(args->argv_buf)) {
+            LV_LOG_WARN("Invalid argument offset: %d", (int)args->argv_offsets[cnt]);
+            return LV_RESULT_INVALID;
+        }
+    }
 
     const char * cmd = &args->argv_buf[0];
     if(!cmd[0]) {
@@ -112,7 +127,6 @@ lv_result_t lv_remote_ctrl_execute(lv_remote_ctrl_ctx_t * ctx, const lv_remote_c
         const char * argv[LV_REMOTE_CTRL_ARGC_MAX];
         for(int cnt = 0; cnt < args->argc; cnt++) {
             /* Convert to argv format */
-            LV_ASSERT(args->argv_offsets[cnt] < sizeof(args->argv_buf));
             argv[cnt] = &args->argv_buf[args->argv_offsets[cnt]];
         }
 

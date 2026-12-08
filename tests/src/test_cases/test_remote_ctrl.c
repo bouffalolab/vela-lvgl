@@ -4,6 +4,7 @@
 
 #include "unity/unity.h"
 #include <string.h>
+#include <stdio.h>
 
 #define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]))
 
@@ -975,6 +976,122 @@ void test_remote_ctrl_event_hook_changed_cb(void)
     TEST_ASSERT_EQUAL_PTR(other_event_cb, dsc->cb);
 
     lv_obj_delete(obj);
+}
+
+void test_remote_ctrl_snapshot_take_range(void)
+{
+    /* The screen is LV_TEST_DISPLAY sized; these would copy outside the
+     * snapshot or the display buffer at the next flush */
+    const char * argv_too_many[] = { "snapshot", "take", "100000" };
+    execute_args(ARRAY_SIZE(argv_too_many), argv_too_many, LV_RESULT_INVALID);
+
+    const char * argv_big_offset[] = { "snapshot", "take", "1", "0", "70000" };
+    execute_args(ARRAY_SIZE(argv_big_offset), argv_big_offset, LV_RESULT_INVALID);
+
+    const char * argv_past_end[] = { "snapshot", "take", "2", "0", "1000" };
+    execute_args(ARRAY_SIZE(argv_past_end), argv_past_end, LV_RESULT_INVALID);
+
+    const char * argv_ok[] = { "snapshot", "take", "2" };
+    execute_args(ARRAY_SIZE(argv_ok), argv_ok, LV_RESULT_OK);
+    lv_obj_invalidate(lv_screen_active());
+    lv_refr_now(NULL);
+}
+
+void test_remote_ctrl_execute_bad_frame(void)
+{
+    /* Frames come from a socket, they are checked, not asserted */
+    static const char * argv_hello[] = { "hello" };
+    lv_remote_ctrl_args_t args;
+
+    TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_args_init(&args, 1, argv_hello));
+    args.argc = 0;
+    TEST_ASSERT_EQUAL(LV_RESULT_INVALID, lv_remote_ctrl_execute(g_ctx, &args));
+
+    TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_args_init(&args, 1, argv_hello));
+    args.argc = LV_REMOTE_CTRL_ARGC_MAX + 1;
+    TEST_ASSERT_EQUAL(LV_RESULT_INVALID, lv_remote_ctrl_execute(g_ctx, &args));
+
+    TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_args_init(&args, 1, argv_hello));
+    args.argc = 2;
+    args.argv_offsets[1] = sizeof(args.argv_buf);
+    TEST_ASSERT_EQUAL(LV_RESULT_INVALID, lv_remote_ctrl_execute(g_ctx, &args));
+
+    TEST_ASSERT_EQUAL(LV_RESULT_OK, lv_remote_ctrl_args_init(&args, 1, argv_hello));
+    lv_memset(args.argv_buf + sizeof("hello"), 'a', sizeof(args.argv_buf) - sizeof("hello"));
+    TEST_ASSERT_EQUAL(LV_RESULT_INVALID, lv_remote_ctrl_execute(g_ctx, &args));
+}
+
+void test_remote_ctrl_indev_cursor_keypad(void)
+{
+    lv_indev_t * indev = lv_test_indev_get_indev(LV_INDEV_TYPE_KEYPAD);
+    char indev_buf[32];
+    ptr_str(indev_buf, sizeof(indev_buf), indev);
+    lv_obj_t * sys_layer = lv_display_get_layer_sys(lv_display_get_default());
+    uint32_t children = lv_obj_get_child_count(sys_layer);
+
+    /* Only pointer indevs show a cursor, an object made here would leak */
+    const char * argv_cursor[] = { "indev", "--indev", indev_buf, "--cursor-size", "10" };
+    execute_args(ARRAY_SIZE(argv_cursor), argv_cursor, LV_RESULT_INVALID);
+    TEST_ASSERT_EQUAL_UINT32(children, lv_obj_get_child_count(sys_layer));
+}
+
+#if LV_USE_FS_STDIO
+static uint32_t snap_pixel(const uint8_t * file, int32_t y)
+{
+    const lv_image_header_t * header = (const lv_image_header_t *)file;
+    const uint8_t * px = file + sizeof(lv_image_header_t) + (uint32_t)y * header->stride;
+    uint32_t v = 0;
+    lv_memcpy(&v, px, lv_color_format_get_size(header->cf));
+    return v;
+}
+#endif
+
+void test_remote_ctrl_snapshot_take_busy(void)
+{
+    /* Rows 0-99 red, the rest white */
+    lv_obj_t * scr = lv_screen_active();
+    lv_obj_set_style_bg_color(scr, lv_color_white(), 0);
+    lv_obj_t * band = lv_obj_create(scr);
+    lv_obj_remove_style_all(band);
+    lv_obj_set_pos(band, 0, 0);
+    lv_obj_set_size(band, LV_PCT(100), 100);
+    lv_obj_set_style_bg_opa(band, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(band, lv_color_hex(0xff0000), 0);
+    lv_refr_now(NULL);
+
+    const char * argv_take[] = { "snapshot", "take", "2", "0", "0" };
+    execute_args(ARRAY_SIZE(argv_take), argv_take, LV_RESULT_OK);
+
+    /* A second take while the first is in progress is refused and must
+     * not change the first one's offset */
+    const char * argv_take_again[] = { "snapshot", "take", "2", "0", "150" };
+    execute_args(ARRAY_SIZE(argv_take_again), argv_take_again, LV_RESULT_INVALID);
+
+    for(int i = 0; i < 2; i++) {
+        lv_obj_invalidate(scr);
+        lv_refr_now(NULL);
+    }
+
+#if LV_USE_FS_STDIO
+    char path[64];
+    lv_snprintf(path, sizeof(path), "%c:remote_ctrl_snap.bin", LV_FS_STDIO_LETTER);
+    const char * argv_save[] = { "snapshot", "save", path };
+    execute_args(ARRAY_SIZE(argv_save), argv_save, LV_RESULT_OK);
+
+    FILE * f = fopen("remote_ctrl_snap.bin", "rb");
+    TEST_ASSERT_NOT_NULL(f);
+    static uint8_t file[2 * 1024 * 1024];
+    size_t len = fread(file, 1, sizeof(file), f);
+    fclose(f);
+    remove("remote_ctrl_snap.bin");
+    TEST_ASSERT_GREATER_THAN(sizeof(lv_image_header_t), len);
+
+    /* Offset 0 copies screen row 0 (red) to row 0 and row 120 (white) to
+     * row 120; offset 150 would make both white */
+    TEST_ASSERT_NOT_EQUAL_UINT32(snap_pixel(file, 0), snap_pixel(file, 120));
+#endif
+
+    lv_obj_delete(band);
 }
 
 #endif

@@ -57,12 +57,18 @@ static void destructor_cb(void * ctx)
     LV_UNUSED(ctx);
 }
 
-static void indev_set_cursor(lv_indev_t * indev, int32_t size)
+static lv_result_t indev_set_cursor(lv_indev_t * indev, int32_t size)
 {
     if(!indev) indev = lv_indev_active();
     if(!indev) {
         LV_LOG_WARN("No active indev");
-        return;
+        return LV_RESULT_INVALID;
+    }
+
+    /* Only pointer indevs show a cursor, an object made here would leak */
+    if(lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) {
+        LV_LOG_WARN("indev %p is not a pointer", (void *)indev);
+        return LV_RESULT_INVALID;
     }
 
     lv_obj_t * cursor_obj = lv_indev_get_cursor(indev);
@@ -73,7 +79,7 @@ static void indev_set_cursor(lv_indev_t * indev, int32_t size)
             indev->cursor = NULL;
             lv_obj_delete(cursor_obj);
         }
-        return;
+        return LV_RESULT_OK;
     }
 
     if(cursor_obj == NULL) {
@@ -90,6 +96,7 @@ static void indev_set_cursor(lv_indev_t * indev, int32_t size)
     lv_obj_set_style_translate_x(cursor_obj, -size / 2, 0);
     lv_obj_set_style_translate_y(cursor_obj, -size / 2, 0);
     lv_indev_set_cursor(indev, cursor_obj);
+    return LV_RESULT_OK;
 }
 
 static void dump_indev_info(lv_indev_t * indev)
@@ -145,7 +152,7 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
     }
 
     if(cursor_size >= 0) {
-        indev_set_cursor(indev, cursor_size);
+        if(indev_set_cursor(indev, cursor_size) != LV_RESULT_OK) return LV_RESULT_INVALID;
         LV_LOG_USER("set cursor size: %d", cursor_size);
     }
 

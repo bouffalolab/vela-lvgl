@@ -65,6 +65,14 @@ typedef struct {
  *   STATIC FUNCTIONS
  **********************/
 
+/* Each of the cnt parts is len / cnt pixels, the last SNAPSHOT_BORDER_SIZE
+ * of them left as a border; the source part starts at offset */
+static bool take_fits(const snapshot_cfg_t * cfg, uint32_t len)
+{
+    uint32_t part = len / cfg->cnt;
+    return part > SNAPSHOT_BORDER_SIZE && (uint32_t)cfg->offset + part <= len;
+}
+
 static void on_disp_flush_start(lv_event_t * e)
 {
     snapshot_ctx_t * ctx = lv_event_get_user_data(e);
@@ -84,6 +92,13 @@ static void on_disp_flush_start(lv_event_t * e)
     }
 
     if(ctx->cfg.cnt < 1) {
+        return;
+    }
+
+    /* The display may have been rotated or resized since the take */
+    if(buf->header.w != ctx->buf->header.w || buf->header.h != ctx->buf->header.h ||
+       !take_fits(&ctx->cfg, ctx->cfg.by_x ? buf->header.w : buf->header.h)) {
+        LV_LOG_WARN("Display buffer changed, snapshot skipped");
         return;
     }
 
@@ -145,7 +160,7 @@ static bool arg_parse(snapshot_cfg_t * cfg, int argc, const char * argv[])
 
         if(argc > 4) {
             const int offset = atoi(argv[4]);
-            if(offset < 0) {
+            if(offset < 0 || offset > UINT16_MAX) {
                 LV_LOG_ERROR("Invalid offset: %d", offset);
                 return false;
             }
@@ -200,12 +215,12 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
 {
     snapshot_ctx_t * snapshot_ctx = ctx;
 
+    /* Parsed into a local copy: the configuration in the context belongs to
+     * the take in progress, it changes only when a new take starts */
     snapshot_cfg_t cfg;
     if(!arg_parse(&cfg, argc, argv)) {
         return LV_RESULT_INVALID;
     }
-
-    snapshot_ctx->cfg = cfg;
 
     if(!snapshot_ctx->disp) {
         snapshot_ctx->disp = lv_display_get_default();
@@ -222,11 +237,18 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
         return LV_RESULT_INVALID;
     }
 
-    switch(snapshot_ctx->cfg.cmd) {
+    switch(cfg.cmd) {
         case SNAPSHOT_CMD_TAKE: {
                 if(snapshot_ctx->buf) {
                     LV_LOG_WARN("Snapshot buf: %p is already in progress, please save to file", (void *)snapshot_ctx->buf);
-                    return LV_RESULT_OK;
+                    return LV_RESULT_INVALID;
+                }
+
+                if(!take_fits(&cfg, cfg.by_x ? buf->header.w : buf->header.h)) {
+                    LV_LOG_ERROR("count %d, offset %d do not fit %" LV_PRIu32 "x%" LV_PRIu32,
+                                 (int)cfg.cnt, (int)cfg.offset,
+                                 (uint32_t)buf->header.w, (uint32_t)buf->header.h);
+                    return LV_RESULT_INVALID;
                 }
 
                 snapshot_ctx->buf = lv_draw_buf_create(buf->header.w, buf->header.h, buf->header.cf, buf->header.stride);
@@ -235,16 +257,17 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
                     return LV_RESULT_INVALID;
                 }
                 lv_draw_buf_clear(snapshot_ctx->buf, NULL);
+                snapshot_ctx->cfg = cfg;
             }
             break;
 
         case SNAPSHOT_CMD_SAVE: {
                 if(!snapshot_ctx->buf) {
-                    LV_LOG_USER("Direct save active buffer to file: %s", snapshot_ctx->cfg.file_name);
-                    return lv_draw_buf_save_to_file(buf, snapshot_ctx->cfg.file_name);
+                    LV_LOG_USER("Direct save active buffer to file: %s", cfg.file_name);
+                    return lv_draw_buf_save_to_file(buf, cfg.file_name);
                 }
 
-                lv_result_t res = lv_draw_buf_save_to_file(snapshot_ctx->buf, snapshot_ctx->cfg.file_name);
+                lv_result_t res = lv_draw_buf_save_to_file(snapshot_ctx->buf, cfg.file_name);
                 if(res != LV_RESULT_OK) {
                     LV_LOG_ERROR("Failed to save snapshot to file: %d", res);
                     return res;
@@ -256,7 +279,7 @@ static lv_result_t execute_cb(void * ctx, int argc, const char * argv[])
             break;
 
         default:
-            LV_LOG_WARN("Invalid command: %d", snapshot_ctx->cfg.cmd);
+            LV_LOG_WARN("Invalid command: %d", cfg.cmd);
             return LV_RESULT_INVALID;
     }
 
